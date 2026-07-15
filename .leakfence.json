@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "ignore": [],
+  "allow": [],
+  "maxFileSizeBytes": 2097152,
+  "archive": {
+    "maxEntries": 500,
+    "maxEntryBytes": 5242880,
+    "maxTotalBytes": 20971520
+  }
+}

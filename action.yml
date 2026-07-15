@@ -1,0 +1,45 @@
+name: LeakFence
+description: Catch private information and credentials before they become public.
+author: "@RepoEnjoyer"
+
+branding:
+  icon: shield
+  color: purple
+
+inputs:
+  path:
+    description: Repository-relative path to scan.
+    required: false
+    default: .
+  fail-on:
+    description: Minimum severity that fails the job.
+    required: false
+    default: high
+  history:
+    description: Inspect up to 500 Git commits for author identities.
+    required: false
+    default: "false"
+  all-files:
+    description: Scan the filesystem rather than Git-selected files.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Run LeakFence privacy scan
+      shell: bash
+      env:
+        LEAKFENCE_INPUT_PATH: ${{ inputs.path }}
+        LEAKFENCE_INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        LEAKFENCE_INPUT_HISTORY: ${{ inputs.history }}
+        LEAKFENCE_INPUT_ALL_FILES: ${{ inputs.all-files }}
+      run: |
+        args=(scan "$LEAKFENCE_INPUT_PATH" --format github --fail-on "$LEAKFENCE_INPUT_FAIL_ON")
+        if [ "$LEAKFENCE_INPUT_HISTORY" = "true" ]; then
+          args+=(--history)
+        fi
+        if [ "$LEAKFENCE_INPUT_ALL_FILES" = "true" ]; then
+          args+=(--all-files)
+        fi
+        node "$GITHUB_ACTION_PATH/bin/leakfence.js" "${args[@]}"

@@ -1,0 +1,34 @@
+{
+  "name": "leakfence",
+  "version": "1.0.0",
+  "description": "Catch private information before it becomes public.",
+  "type": "module",
+  "bin": {
+    "leakfence": "bin/leakfence.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node scripts/check-syntax.js",
+    "scan": "node bin/leakfence.js scan . --all-files --fail-on high"
+  },
+  "keywords": [
+    "privacy",
+    "security",
+    "pii",
+    "secret-scanner",
+    "git",
+    "pre-commit"
+  ],
+  "author": "@RepoEnjoyer",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "src",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ]
+}
