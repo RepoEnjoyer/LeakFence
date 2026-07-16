@@ -1,6 +1,6 @@
 {
   "name": "leakfence",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Catch private information before it becomes public.",
   "type": "module",
   "bin": {

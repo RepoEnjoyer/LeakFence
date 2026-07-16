@@ -9,12 +9,16 @@ function insideRoot(root, candidate) {
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
-function collectFromGit(root, staged) {
+function collectFromGit(projectRoot, gitRoot, staged) {
   const args = staged
     ? ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]
     : ["ls-files", "--cached", "--others", "--exclude-standard", "-z"];
-  const output = runGit(root, args);
-  return output.split("\0").filter(Boolean).map(normalizePath);
+  const output = runGit(gitRoot, args);
+  return output.split("\0").filter(Boolean).flatMap((filePath) => {
+    const absolute = resolve(gitRoot, filePath);
+    if (!insideRoot(projectRoot, absolute)) return [];
+    return [normalizePath(relative(projectRoot, absolute))];
+  });
 }
 
 function walk(root, current, ignore, output) {
@@ -38,9 +42,9 @@ export function collectFiles(root, options = {}) {
 
   if (options.staged) {
     if (!gitRoot) throw new Error("--staged requires a Git repository");
-    candidates = collectFromGit(gitRoot, true);
+    candidates = collectFromGit(projectRoot, gitRoot, true);
   } else if (!options.allFiles && gitRoot && gitRoot === projectRoot) {
-    candidates = collectFromGit(gitRoot, false);
+    candidates = collectFromGit(projectRoot, gitRoot, false);
   } else {
     candidates = [];
     walk(projectRoot, projectRoot, options.ignore ?? [], candidates);
@@ -50,6 +54,7 @@ export function collectFiles(root, options = {}) {
     if (matchesAnyGlob(filePath, options.ignore ?? [])) return false;
     const absolute = resolve(projectRoot, filePath);
     if (!insideRoot(projectRoot, absolute)) return false;
+    if (options.staged) return true;
     try {
       return lstatSync(absolute).isFile();
     } catch {

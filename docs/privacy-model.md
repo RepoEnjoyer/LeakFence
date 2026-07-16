@@ -38,11 +38,15 @@ The public `.leakfence.json` configuration may contain ignore and rule/path allo
 
 ZIP-based formats can cause memory exhaustion through extreme expansion. LeakFence enforces limits for entry count, individual expanded size, and total expanded size. It rejects traversal names and reports encrypted, malformed, truncated, or unsupported entries rather than silently treating them as safe.
 
+Declared and actual expanded sizes must agree. Aggregate accounting uses the content actually produced by decompression, so forged ZIP headers cannot lower the enforced total.
+
 Nested archives stop after two levels.
 
 ## Git boundary
 
 A default Git-aware scan inspects tracked and untracked files that are not ignored, plus the current Git identity. Historical identity scanning is explicit because collaborator names and emails can produce findings that require repository-specific judgment.
+
+Staged mode reads file blobs directly from the Git index. It does not substitute the current working-tree version of a partially staged file.
 
 LeakFence does not rewrite Git history or alter Git identity automatically.
 

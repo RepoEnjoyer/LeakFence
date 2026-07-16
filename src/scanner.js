@@ -1,11 +1,11 @@
 import { readFileSync, statSync } from "node:fs";
-import { extname, resolve } from "node:path";
+import { extname, relative, resolve } from "node:path";
 
 import { inspectZip, isZipLike } from "./archive.js";
 import { collectFiles, extractPrintableMetadata, isProbablyText } from "./files.js";
 import { matchesGlob, normalizePath } from "./glob.js";
-import { scanGitHistory, scanGitIdentity } from "./git.js";
-import { createFinding, scanPath, scanText } from "./rules.js";
+import { readGitIndexFile, scanGitHistory, scanGitIdentity } from "./git.js";
+import { createFinding, redactDetectedPath, scanPath, scanText } from "./rules.js";
 
 const METADATA_EXTENSIONS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"]);
 const ARCHIVE_EXTENSIONS = new Set([".zip", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"]);
@@ -15,7 +15,7 @@ function escapeRegex(value) {
 }
 
 function redactPath(filePath, privateTerms) {
-  let safe = String(filePath);
+  let safe = redactDetectedPath(filePath, { privateTerms });
   for (const term of privateTerms) {
     const normalized = String(term).trim();
     if (normalized.length < 2) continue;
@@ -93,21 +93,16 @@ function scanArchive(buffer, sourcePath, config, depth = 0) {
   return findings;
 }
 
-function scanFile(root, filePath, config) {
-  const absolutePath = resolve(root, filePath);
-  const fileContext = contextFor(filePath, config.privateTerms);
-  const findings = scanPath(filePath, fileContext, config);
-  const size = statSync(absolutePath).size;
+function readLimitFor(filePath, config) {
   const extension = extname(filePath).toLocaleLowerCase();
-  const archiveCandidate = ARCHIVE_EXTENSIONS.has(extension);
-  const readLimit = archiveCandidate ? Math.max(config.maxFileSizeBytes, config.archive.maxTotalBytes) : config.maxFileSizeBytes;
+  return ARCHIVE_EXTENSIONS.has(extension)
+    ? Math.max(config.maxFileSizeBytes, config.archive.maxTotalBytes)
+    : config.maxFileSizeBytes;
+}
 
-  if (size > readLimit) {
-    findings.push(createFinding("LF202", fileContext, String(size)));
-    return findings;
-  }
-
-  const buffer = readFileSync(absolutePath);
+function scanBuffer(filePath, buffer, config, findings) {
+  const fileContext = contextFor(filePath, config.privateTerms);
+  const extension = extname(filePath).toLocaleLowerCase();
   if (isZipLike(filePath, buffer)) {
     findings.push(...scanArchive(buffer, filePath, config));
   } else if (isProbablyText(buffer)) {
@@ -116,6 +111,33 @@ function scanFile(root, filePath, config) {
     findings.push(...scanText(extractPrintableMetadata(buffer), fileContext, config));
   }
   return findings;
+}
+
+function scanFile(root, filePath, config) {
+  const absolutePath = resolve(root, filePath);
+  const fileContext = contextFor(filePath, config.privateTerms);
+  const findings = scanPath(filePath, fileContext, config);
+  const size = statSync(absolutePath).size;
+  const readLimit = readLimitFor(filePath, config);
+
+  if (size > readLimit) {
+    findings.push(createFinding("LF202", fileContext, String(size)));
+    return findings;
+  }
+
+  return scanBuffer(filePath, readFileSync(absolutePath), config, findings);
+}
+
+function scanStagedFile(projectRoot, gitRoot, filePath, config) {
+  const fileContext = contextFor(filePath, config.privateTerms);
+  const findings = scanPath(filePath, fileContext, config);
+  const gitPath = normalizePath(relative(gitRoot, resolve(projectRoot, filePath)));
+  const staged = readGitIndexFile(gitRoot, gitPath, readLimitFor(filePath, config));
+  if (!staged.buffer) {
+    findings.push(createFinding("LF202", fileContext, staged.oversized ? "staged-size-limit" : "staged-unreadable"));
+    return findings;
+  }
+  return scanBuffer(filePath, staged.buffer, config, findings);
 }
 
 function countBySeverity(findings) {
@@ -135,7 +157,11 @@ export function scanProject(root, config, options = {}) {
   const findings = [];
 
   for (const filePath of collected.files) {
-    findings.push(...scanFile(collected.root, filePath, config));
+    findings.push(...(
+      options.staged
+        ? scanStagedFile(collected.root, collected.gitRoot, filePath, config)
+        : scanFile(collected.root, filePath, config)
+    ));
   }
 
   if (!options.noGit && collected.gitRoot) {
@@ -154,7 +180,7 @@ export function scanProject(root, config, options = {}) {
 
   return {
     tool: "LeakFence",
-    version: "1.0.0",
+    version: "1.0.1",
     root: collected.root,
     mode: options.staged ? "staged" : options.allFiles ? "all-files" : collected.gitRoot ? "git-aware" : "all-files",
     scannedFiles: collected.files.length,

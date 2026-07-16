@@ -9,7 +9,7 @@ import { RULES } from "./rules.js";
 import { scanProject } from "./scanner.js";
 import { assertSeverity, severityAtLeast } from "./severity.js";
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const ENTRY_PATH = fileURLToPath(new URL("../bin/leakfence.js", import.meta.url));
 
 const HELP = `LeakFence ${VERSION}

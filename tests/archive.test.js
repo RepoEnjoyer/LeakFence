@@ -28,6 +28,16 @@ test("archive entry and expansion limits are enforced", () => {
   assert.equal(result.issues[0].code, "size-limit");
 });
 
+test("forged ZIP size metadata cannot bypass expansion accounting", () => {
+  const archive = createStoredZip([{ name: "payload.txt", content: "x".repeat(100) }]);
+  const endOffset = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(endOffset + 16);
+  archive.writeUInt32LE(1, centralOffset + 24);
+  const result = inspectZip(archive, { maxEntryBytes: 200, maxTotalBytes: 200 });
+  assert.equal(result.entries.length, 0);
+  assert.equal(result.issues[0].code, "size-mismatch");
+});
+
 test("malformed data fails safely", () => {
   assert.throws(() => inspectZip(Buffer.from("not a zip")), ArchiveError);
 });

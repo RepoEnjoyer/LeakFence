@@ -25,7 +25,7 @@ LeakFence reports the location and remediation but never the matched value.
 | LF109 | High | Personal-looking Git author name |
 | LF200 | High | Sensitive credential or vault file type |
 | LF201 | Medium | Backup, database, or dump file |
-| LF202 | Medium | File not fully inspected because of limits |
+| LF202 | Medium | File not fully inspected because it was unreadable or exceeded a limit |
 | LF203 | High | Unsafe, encrypted, malformed, or oversized archive entry |
 
 ## Severity approach

@@ -22,6 +22,22 @@ export function runGit(root, args, { allowFailure = false } = {}) {
   return String(result.stdout ?? "");
 }
 
+export function readGitIndexFile(root, filePath, maxBytes) {
+  const result = spawnSync("git", ["-C", root, "cat-file", "blob", `:${filePath}`], {
+    encoding: null,
+    maxBuffer: maxBytes + 1,
+    windowsHide: true,
+  });
+  const output = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.alloc(0);
+  if (result.error?.code === "ENOBUFS" || output.length > maxBytes) {
+    return { buffer: null, oversized: true, unreadable: false };
+  }
+  if (result.error || result.status !== 0) {
+    return { buffer: null, oversized: false, unreadable: true };
+  }
+  return { buffer: Buffer.from(output), oversized: false, unreadable: false };
+}
+
 export function getGitRoot(root) {
   const output = runGit(root, ["rev-parse", "--show-toplevel"], { allowFailure: true });
   return output ? resolve(output.trim()) : null;

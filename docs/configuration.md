@@ -41,6 +41,8 @@ An allowance never contains the matched value. Keep patterns narrow and review t
 
 `maxFileSizeBytes` controls ordinary files. ZIP-based formats use separate limits after compression. A file that exceeds a limit produces a finding rather than silently passing.
 
+All limits must be integers. Byte limits may range from 1,024 through 268,435,456 bytes, `archive.maxEntries` may range from 1 through 10,000, and `archive.maxEntryBytes` cannot exceed `archive.maxTotalBytes`. These bounds prevent a committed configuration change from turning a scan into an unbounded memory operation.
+
 ## Private configuration
 
 Run:

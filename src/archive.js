@@ -99,6 +99,14 @@ export function inspectZip(buffer, options = {}) {
         issues.push({ code: "unsupported-compression", name });
         continue;
       }
+      if (content.length !== uncompressedSize) {
+        issues.push({ code: "size-mismatch", name });
+        continue;
+      }
+      if (content.length > limits.maxEntryBytes || totalBytes + content.length > limits.maxTotalBytes) {
+        issues.push({ code: "size-limit", name });
+        continue;
+      }
       totalBytes += content.length;
       entries.push({ name, content });
     } catch {

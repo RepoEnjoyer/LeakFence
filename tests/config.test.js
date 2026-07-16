@@ -29,3 +29,26 @@ test("invalid allow entries fail with a clear error", () => {
   writeFileSync(configPath, JSON.stringify({ version: 1, allow: [{ rule: "LF100" }] }));
   assert.throws(() => loadConfig(root, { configPath, environment: { XDG_CONFIG_HOME: join(root, "user") } }), /Invalid allow entry/u);
 });
+
+test("archive limits must be bounded integers", () => {
+  const root = mkdtempSync(join(tmpdir(), "leakfence-archive-config-"));
+  const configPath = join(root, ".leakfence.json");
+  writeFileSync(configPath, JSON.stringify({ version: 1, archive: { maxTotalBytes: "unlimited" } }));
+  assert.throws(
+    () => loadConfig(root, { configPath, environment: { XDG_CONFIG_HOME: join(root, "user") } }),
+    /archive\.maxTotalBytes/u,
+  );
+});
+
+test("an archive entry limit cannot exceed the aggregate limit", () => {
+  const root = mkdtempSync(join(tmpdir(), "leakfence-archive-order-"));
+  const configPath = join(root, ".leakfence.json");
+  writeFileSync(configPath, JSON.stringify({
+    version: 1,
+    archive: { maxEntryBytes: 4_096, maxTotalBytes: 2_048 },
+  }));
+  assert.throws(
+    () => loadConfig(root, { configPath, environment: { XDG_CONFIG_HOME: join(root, "user") } }),
+    /cannot exceed/u,
+  );
+});

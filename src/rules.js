@@ -130,8 +130,8 @@ export const RULES = Object.freeze({
   LF202: {
     severity: "medium",
     title: "File was not fully inspected",
-    message: "A file exceeded the configured scan limit and may still contain private information.",
-    remediation: "Raise the size limit for a trusted local scan or remove the file before publishing.",
+    message: "A file could not be read completely or exceeded the configured scan limit.",
+    remediation: "Inspect the file separately, raise a trusted local limit, or remove it before publishing.",
   },
   LF203: {
     severity: "high",
@@ -202,7 +202,19 @@ function collectMatches(findings, text, context, ruleId, regex, validator = () =
     if (!validator(value, match)) continue;
     const position = lineAndColumn(text, match.index ?? 0);
     findings.push(createFinding(ruleId, { ...context, ...position }, value));
+    if (context.pathMatchValues) context.pathMatchValues.push(value);
   }
+}
+
+function redactPathMatches(findings, path, values) {
+  let safePath = path;
+  const unique = [...new Set(values)].sort((left, right) => right.length - left.length);
+  for (const value of unique) {
+    if (!value) continue;
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    safePath = safePath.replace(new RegExp(escaped, "giu"), "[redacted]");
+  }
+  for (const finding of findings) finding.path = safePath;
 }
 
 function isValidIPv4(value) {
@@ -241,21 +253,35 @@ function privateTermRegex(term) {
   return new RegExp(escaped, "giu");
 }
 
+export function redactDetectedPath(filePath, options = {}) {
+  const path = String(filePath);
+  const findings = scanText(path, {
+    path,
+    sourcePath: path,
+    line: 1,
+    column: 1,
+    redactMatchesInPath: true,
+  }, options);
+  return findings[0]?.path ?? path;
+}
+
 export function scanText(text, context, { privateTerms = [] } = {}) {
   const content = String(text ?? "");
   const findings = [];
+  const pathMatchValues = context.redactMatchesInPath ? [] : null;
+  const matchContext = pathMatchValues ? { ...context, pathMatchValues } : context;
 
   for (const term of privateTerms) {
     const normalized = String(term).trim();
-    if (normalized.length >= 2) collectMatches(findings, content, context, "LF001", privateTermRegex(normalized));
+    if (normalized.length >= 2) collectMatches(findings, content, matchContext, "LF001", privateTermRegex(normalized));
   }
 
-  for (const [ruleId, pattern] of PATTERNS) collectMatches(findings, content, context, ruleId, pattern);
+  for (const [ruleId, pattern] of PATTERNS) collectMatches(findings, content, matchContext, ruleId, pattern);
 
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF008",
     /\b(?:password|passwd|pwd|api[_-]?key|secret|token|client[_-]?secret)\b\s*[:=]\s*["']?([^\s"',;}{]{8,})/giu,
     (_value, match) => !PLACEHOLDERS.test(match[1]) && !/^\$\{|^process\.env|^import\.meta\.env/iu.test(match[1]),
@@ -264,7 +290,7 @@ export function scanText(text, context, { privateTerms = [] } = {}) {
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF100",
     /\b[A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,63}\b/giu,
     (value) => {
@@ -276,7 +302,7 @@ export function scanText(text, context, { privateTerms = [] } = {}) {
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF101",
     /\b(?:\+?1[\s.-]?)?(?:\(?[2-9]\d{2}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b/gu,
     (value) => {
@@ -285,20 +311,20 @@ export function scanText(text, context, { privateTerms = [] } = {}) {
     },
   );
 
-  collectMatches(findings, content, context, "LF102", /\b[A-Za-z]:\\Users\\[^\\\s"'<>]+/gu);
-  collectMatches(findings, content, context, "LF102", /\/(?:Users|home)\/[^/\s"'<>]+/gu);
-  collectMatches(findings, content, context, "LF103", /\b(?:\d{1,3}\.){3}\d{1,3}\b/gu, isValidIPv4);
+  collectMatches(findings, content, matchContext, "LF102", /\b[A-Za-z]:\\Users\\[^\\\s"'<>]+/gu);
+  collectMatches(findings, content, matchContext, "LF102", /\/(?:Users|home)\/[^/\s"'<>]+/gu);
+  collectMatches(findings, content, matchContext, "LF103", /\b(?:\d{1,3}\.){3}\d{1,3}\b/gu, isValidIPv4);
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF104",
     /\b(?:lat(?:itude)?|lon(?:gitude)?)\s*[:=]\s*-?\d{1,3}\.\d{3,}\b/giu,
   );
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF105",
     /["']author["']\s*:\s*["']([^"'@\n]*\s+[^"'\n]*)["']/giu,
     (_value, match) => !/(?:team|group|project|contributors|community|foundation|labs?)$/iu.test(match[1].trim()),
@@ -306,21 +332,22 @@ export function scanText(text, context, { privateTerms = [] } = {}) {
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF106",
     /\b(?:\d[ -]*?){13,19}\b/gu,
     passesLuhn,
   );
-  collectMatches(findings, content, context, "LF107", /\b\d{3}-\d{2}-\d{4}\b/gu, validSsn);
+  collectMatches(findings, content, matchContext, "LF107", /\b\d{3}-\d{2}-\d{4}\b/gu, validSsn);
   collectMatches(
     findings,
     content,
-    context,
+    matchContext,
     "LF108",
     /\b(?:SIN|Social Insurance Number)\s*[:#=-]?\s*(\d{3}[ -]?\d{3}[ -]?\d{3})\b/giu,
     (_value, match) => passesLuhn(match[1]),
   );
 
+  if (pathMatchValues) redactPathMatches(findings, context.path, pathMatchValues);
   return findings;
 }
 
@@ -337,7 +364,7 @@ const SENSITIVE_EXACT = new Set([
 ]);
 
 export function scanPath(filePath, context, options = {}) {
-  const findings = scanText(filePath, context, options);
+  const findings = scanText(filePath, { ...context, redactMatchesInPath: true }, options);
   const lower = filePath.toLocaleLowerCase();
   const base = lower.split(/[\\/]/u).at(-1);
 

@@ -144,6 +144,8 @@ leakfence scan . --history
 leakfence scan ./export --all-files --no-git
 ```
 
+Staged mode reads the exact blobs in Git's index. Unstaged working-tree edits cannot hide a secret that is about to be committed or create a false finding for content that is not staged.
+
 ## Failure thresholds
 
 LeakFence returns exit code `1` when a finding meets the selected threshold. Operational errors return `2`.

@@ -16,6 +16,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
 });
 
+const MAX_SCAN_BYTES = 268_435_456;
+const MAX_ARCHIVE_ENTRIES = 10_000;
+
 function readJson(filePath, { optional = false } = {}) {
   if (!existsSync(filePath)) {
     if (optional) return null;
@@ -57,6 +60,19 @@ function validatePublicConfig(config, filePath) {
   if (config.allow !== undefined && !Array.isArray(config.allow)) {
     throw new Error(`"allow" must be an array in ${filePath}`);
   }
+  if (
+    config.archive !== undefined
+    && (!config.archive || typeof config.archive !== "object" || Array.isArray(config.archive))
+  ) {
+    throw new Error(`"archive" must be an object in ${filePath}`);
+  }
+}
+
+function boundedInteger(value, name, filePath, minimum, maximum) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new Error(`"${name}" must be an integer from ${minimum} to ${maximum} in ${filePath}`);
+  }
+  return value;
 }
 
 function validatePrivateConfig(config, filePath) {
@@ -107,10 +123,21 @@ export function loadConfig(root, options = {}) {
   }
   privateTerms.push(...environmentTerms(options.environment ?? process.env));
 
-  const archive = { ...DEFAULT_CONFIG.archive, ...(publicConfig.archive ?? {}) };
-  const maxFileSizeBytes = Number(publicConfig.maxFileSizeBytes ?? DEFAULT_CONFIG.maxFileSizeBytes);
-  if (!Number.isSafeInteger(maxFileSizeBytes) || maxFileSizeBytes < 1_024) {
-    throw new Error(`"maxFileSizeBytes" must be an integer of at least 1024 in ${publicPath}`);
+  const rawArchive = { ...DEFAULT_CONFIG.archive, ...(publicConfig.archive ?? {}) };
+  const maxFileSizeBytes = boundedInteger(
+    publicConfig.maxFileSizeBytes ?? DEFAULT_CONFIG.maxFileSizeBytes,
+    "maxFileSizeBytes",
+    publicPath,
+    1_024,
+    MAX_SCAN_BYTES,
+  );
+  const archive = {
+    maxEntries: boundedInteger(rawArchive.maxEntries, "archive.maxEntries", publicPath, 1, MAX_ARCHIVE_ENTRIES),
+    maxEntryBytes: boundedInteger(rawArchive.maxEntryBytes, "archive.maxEntryBytes", publicPath, 1_024, MAX_SCAN_BYTES),
+    maxTotalBytes: boundedInteger(rawArchive.maxTotalBytes, "archive.maxTotalBytes", publicPath, 1_024, MAX_SCAN_BYTES),
+  };
+  if (archive.maxEntryBytes > archive.maxTotalBytes) {
+    throw new Error(`"archive.maxEntryBytes" cannot exceed "archive.maxTotalBytes" in ${publicPath}`);
   }
 
   return {
